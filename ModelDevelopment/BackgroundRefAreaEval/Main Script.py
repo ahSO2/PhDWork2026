@@ -14,10 +14,10 @@ sys.path.append("C:/Users/ggp24ash/PycharmProjects/PhDWork2026/")
 import VolcDictionaryWithCorrectClears
 
 locations = ["Cotopaxi", "Kilauea", "Lascar", "Merapi", "Reventador"]
-#locations = ["Reventador"]
+#locations = ["Merapi"]
 filter_for_quality = "Good"
 set_to_consider = "UnseenTest"
-mod = 11
+mod = 10
 timesteps = ["image_name", "next_tensec_name", "prev_tensec_name"]
 save_results = False
 save_path = "C:/Users/ggp24ash/Documents/Scratch Data/BackgroundRefAreaSelection/CVFolds/Custom/"
@@ -90,8 +90,9 @@ for llo in locations: #Leaving out one location at a time
 
         #Or custom method:
         #activation, method_name = custom_grid_mean(sequence, sequence_B, flank_mask, edge_mask, to_mask)
-        ref_areas, method_name = custom_bilateral_smoothed(sequence, sequence_B, flank_mask, edge_mask, to_mask, ground_truth_bg)
-        method_name = "MorphTrans_OptimalThreshActiv"
+        #ref_areas, method_name = custom_bilateral_smoothed(sequence, sequence_B, flank_mask, edge_mask, to_mask, ground_truth_bg)
+        ref_areas = custom_for_zero_threshold(sequence, sequence_B, flank_mask, edge_mask, to_mask, ground_truth_bg)
+        method_name = "Cross_Bilateral_ZeroThresh"
 
         if sample_index < 0: #Plot the timesteps and masks
             fig, axs = plt.subplots(nrows=2, ncols=3)
@@ -125,7 +126,9 @@ for llo in locations: #Leaving out one location at a time
             axs[1,1].imshow(sequence_B[1], cmap="gray")
             axs[0,2].imshow(ground_truth_bg, cmap="gray")
             axs[1,2].imshow(ref_areas, cmap="gray")
-            plt.show()
+            #plt.savefig("C:/Users/ggp24ash/Documents/Scratch Data/BackgroundRefAreaSelection/Visualisations/" + names[0])
+            #plt.close()
+            #plt.show()
 
         if np.sum(ground_truth_bg) < 600:  # TODO If there are very few background pixels, in this dataset it's because of small gap between the labelled plume and flank
         # Then the metrics should be equivalent to if there was no background:

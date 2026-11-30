@@ -32,6 +32,20 @@ def relative_brightness_99p(bandA):
     #show(scaled, title="Scaled to [0, 1]")
     return scaled, "C-BS"
 
+def relative_brightness_99p_masked(bandA, flank_area, percentile=99):
+    '''Min-max scale the image using the 1st and 99th percentile values, then threshold
+    all pixels to range [0, 1]. For the purpose of making the channel more robust to
+    small outiler values.'''
+    masked_band_A = np.ma.masked_where(flank_area, bandA)
+
+    upper = np.percentile(masked_band_A.compressed(), percentile)
+    lower = np.percentile(bandA.flatten(), 1)
+    scaled = scale_values_to_01(lower, upper, bandA)
+    scaled = np.where(scaled > 1, 1, scaled)
+    scaled = np.where(scaled < 0, 0, scaled)
+    #show(scaled, title="Scaled to [0, 1]")
+    return scaled, "C-BS"
+
 def relative_darkness(bandA):
     darkness = np.ones_like(bandA) - relative_brightness(bandA)[0]
     return darkness, "C-D"
@@ -61,6 +75,7 @@ def relative_absorbance(bandA, bandB, flank_mask):
 
     # Scale the ratio such that the flank has a zero value
     ratio = ratio - flank_mean
+    #show(ratio)
 
     # Threshold to [0, 1]
     ratio = np.ma.where(ratio > 0, ratio, 0)
@@ -86,7 +101,7 @@ def diff_mvmt(bandA, ts_bandA_n1, ts_bandA_p1):
     scaled_diff_p1 = np.abs(scaled_A_p1.astype(np.float32) - scaled_ts_p1.astype(np.float32))
 
     scaled_diff = cv2.blur(scaled_diff_n1 + scaled_diff_p1, (10, 10))
-    scaled_diff = min_max_scale(scaled_diff)
+    #scaled_diff = min_max_scale(scaled_diff)
 
     #scaled_diff_one_ts = cv2.blur(scaled_diff_p1, (10,10))
     #scaled_diff_one_ts = min_max_scale(scaled_diff_one_ts)
@@ -111,6 +126,14 @@ def mvmt_above_noise(bandA, ts_bandA_n1, ts_bandA_p1, flank_mask):
     diff_thresh = np.where(scaled_diff > r, 1, 0)
 
     return diff_thresh, "C-M_t"
+
+def relative_mvmt(bandA, ts_bandA_n1, ts_bandA_p1, flank_mask):
+    '''Measure pixel difference between frames, normalised by the pixel value.'''
+    scaled_diff = diff_mvmt(bandA, ts_bandA_n1, ts_bandA_p1)[0]
+    scaled_diff = np.ma.masked_where(flank_mask == 0, scaled_diff)
+    #print(np.max(bandA))
+    rel_diff = scaled_diff/np.max(bandA)
+    return rel_diff, "C_M_r"
 
 def rel_abs_temp_diff(bandA_seq, bandB_seq, edge_mask):
     '''Sequences should be input in order [bandA, one timestep, the other timestep]'''
@@ -236,7 +259,7 @@ def slic_superpixels(c1, c2, c3, k, comp, to_mask, plot=False):
         fig, ax = plt.subplots(ncols=2)
         ax[0].imshow(segments_slic)
         ax[0].set_title("Superpixels")
-        ax[1].imshow(mark_boundaries(three_channel, segments_slic)[:,:,0], cmap="gray")
+        ax[1].imshow(mark_boundaries(three_channel, segments_slic)[:,:,1], cmap="gray")
         ax[1].set_title('Boundaries')
         ax[0].set_axis_off()
         ax[1].set_axis_off()
@@ -299,7 +322,8 @@ def ws(image, plot=False):
 
 def dil(grayscale, r, mask_out, plot=False):
     fp = disk(radius=r)
-    #gs = np.where(mask_out > 0, np.ma.min(grayscale), grayscale)
+    gs = np.where(mask_out > 0, np.ma.min(grayscale), grayscale)
+    gs = np.ma.masked_where(mask_out > 0, gs)
     gs = grayscale
     result = dilation(gs, fp)
 
@@ -318,11 +342,15 @@ def dil(grayscale, r, mask_out, plot=False):
     return result
 
 def ero(grayscale, r, mask_out, plot=False):
+    gs = np.where(mask_out > 0, np.max(grayscale), grayscale)
+    #show(gs)
+    gs = np.ma.masked_where(mask_out > 0, gs)
+
     fp = disk(radius=r)
     #fp = footprint_rectangle((r,r))
     #gs = np.where(mask_out > 0, np.ma.min(grayscale), grayscale)
-    gs = grayscale
     result = erosion(gs, fp)
+    #show(result)
 
     if plot == True:
         joined = np.concatenate([gs, result], axis=1)

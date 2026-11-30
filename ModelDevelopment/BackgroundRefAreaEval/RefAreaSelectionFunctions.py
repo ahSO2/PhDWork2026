@@ -4,15 +4,16 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pyplis
 import scipy
+import skimage as ski
 from skimage.filters.rank import entropy
 from sklearn.metrics import precision_recall_curve
 from skimage.morphology import disk
 from sklearn.preprocessing import PolynomialFeatures
 from sklearn import linear_model
 from FastBilateral import *
-from ScalingFunctions import min_max_scale, scale_by_percentile, hist_max_thresh
+from ScalingFunctions import min_max_scale, scale_by_percentile, hist_max_thresh, min_max_percentile
 from Show import show
-from RefAreaActivationFunctions import relative_brightness_99p, relative_absorbance, mvmt_above_noise, abs_var, abs_diff_var, function_over_grid, ero, opening
+from RefAreaActivationFunctions import relative_brightness_99p, relative_absorbance, mvmt_above_noise, abs_var, abs_diff_var, function_over_grid, ero, opening, function_over_superpixels, slic_superpixels, relative_mvmt, relative_brightness_99p_masked
 
 def thresholding(bandA, bandB, volcano_dictionary, plot=False, next_frame=None):
     '''A function to allow easy implementation of thresholding on channels
@@ -484,6 +485,8 @@ def custom_bilateral_smoothed(sequence, sequence_B, flank_mask, edge_mask, to_ma
     scaled_brightness, method_name = relative_brightness_99p(sequence[0])
     absorbance, method_name = relative_absorbance(sequence[0], sequence_B[0], flank_mask)
     movement, method_name = mvmt_above_noise(sequence[0], sequence[1], sequence[2], flank_mask)
+    #rel_mvmt, method_name = relative_mvmt(sequence[0], sequence[1], sequence[2], flank_mask)
+    #show(rel_mvmt)
     abv, method_name = abs_var(sequence[0], sequence_B[0], grid_size=30, flank_mask=flank_mask,
                                to_mask=to_mask)
     adv, method_name = abs_diff_var(sequence, sequence_B, grid_size=30, edge_mask=edge_mask,
@@ -497,26 +500,152 @@ def custom_bilateral_smoothed(sequence, sequence_B, flank_mask, edge_mask, to_ma
 
     ref_img = (scaled_brightness * 100).astype(np.uint8)
     ref_img = np.where(ref_activ.mask, -100, ref_img)
-    #smoothed_activ = cross_bilateral_filter_fast(ref_activ, ref_img=ref_img, sigma_s=80, sigma_r=40, sa_s=10, sa_r=5)
-    smoothed_activ = ero(ref_activ, 20, mask_out=False, plot=False)
+    smoothed_activ = cross_bilateral_filter_fast(ref_activ, ref_img=ref_img, sigma_s=80, sigma_r=40, sa_s=10, sa_r=5)
+    #ref_smoothed = ero(ref_activ, 20, mask_out=to_mask, plot=False)
+    #sp = slic_superpixels(sequence[0], sequence_B[0], np.zeros_like(sequence[0]), k=80, comp=10, to_mask=to_mask,
+    #                      plot=True)
+
+    #ref_smoothed = function_over_superpixels(sp, ref_activ, plot=False)
     #show(smoothed_activ)
     smoothed_activ = np.ma.masked_where(ref_activ.mask, smoothed_activ)
-
-    ig, axs = plt.subplots(ncols=2)
-    axs[0].imshow(smoothed_activ, vmax=0.5, vmin=-1)
-    axs[1].imshow(sequence[0])
-    plt.show()
 
     #thresh = hist_max_thresh(smoothed_activ, plot=True)[0]
     thresh = 0
     #optimal_thresh = optimal_thresholding(smoothed_activ, ground_truth, flank_mask, sequence_B[0], plot=True)
-    thresh = histogram_peak_thresholding(smoothed_activ, ground_truth, flank_mask, sequence_B[0], plot=True)
+    #thresh = histogram_peak_thresholding(smoothed_activ, ground_truth, flank_mask, sequence_B[0], plot=True)
     ref_areas = np.where(smoothed_activ > thresh, 1, 0)
     #show(ref_areas)
 
     return ref_areas, "C-CB"
 
-def optimal_thresholding(predictions, ground_truth, flank_mask, bandB, plot=True):
+def interval_per_threshold_plot(activation, value_channel):
+    '''Make a plot of the 95th percentile value range of activated pixel values,
+    when the threshold is varied.'''
+    show(activation)
+
+    min_t = np.nanmin(activation.compressed())
+    max_t = np.nanmax(activation.compressed())
+    thresholds = np.linspace(min_t, max_t, num=10)
+
+    if np.ma.isMaskedArray(value_channel):
+        mask = value_channel.mask.copy()
+    else:
+        mask = np.zeros_like(value_channel)
+
+    lower_bound = []
+    upper_bound = []
+    for t in thresholds:
+        new_mask = np.where(activation > t, 1, mask)
+        #show(np.where(activation > t, 1, 0))
+        activated_pixels = np.ma.masked_where(new_mask, value_channel)
+        activated_values = activated_pixels.compressed()
+        lower = np.percentile(activated_values, 2.5)
+        lower_bound.append(lower)
+        upper = np.percentile(activated_values, 97.5)
+        upper_bound.append(upper)
+
+    fig, axs = plt.subplots()
+    axs.plot(thresholds, lower_bound)
+    axs.plot(thresholds, upper_bound)
+    axs.set_xlabel("Threshold")
+    axs.set_ylabel("95% Interval")
+    #plt.show()
+
+def custom_normalised_channels(sequence, sequence_B, flank_mask, edge_mask, to_mask, ground_truth):
+    '''If we scale each input channel to range [0,1] we would hope to get a
+    bimodal distribution where plume and background pixels can be separated.'''
+    scaled_brightness, method_name = relative_brightness_99p_masked(sequence[0], flank_area=np.where(flank_mask == 0, 1, 0))
+    absorbance, method_name = relative_absorbance(sequence[0], sequence_B[0], flank_mask)
+    #show(absorbance)
+    c, l, r = hist_max_thresh(np.ma.masked_where(to_mask > 0, absorbance), plot=True)
+    #absorbance = min_max_scale(absorbance)
+    movement, method_name = mvmt_above_noise(sequence[0], sequence[1], sequence[2], flank_mask)
+    rel_mvmt, method_name = relative_mvmt(sequence[0], sequence[1], sequence[2], flank_mask)
+    rel_mvmt = min_max_scale(rel_mvmt)
+    abv, method_name = abs_var(sequence[0], sequence_B[0], grid_size=30, flank_mask=flank_mask,
+                               to_mask=to_mask)
+    abv = min_max_scale(abv)
+    adv, method_name = abs_diff_var(sequence, sequence_B, grid_size=30, edge_mask=edge_mask,
+                                    to_mask=to_mask)
+    adv = min_max_scale(adv)
+
+    #### Combine the channels to form the activation
+    ref_activ = (1 * scaled_brightness) + (-1 * absorbance) + (-1 * rel_mvmt) + (-1 * abv) + (-1 * adv)
+    #ref_activ = scaled_brightness * -absorbance - rel_mvmt
+
+    ref_activ = np.ma.masked_where(to_mask > 0, ref_activ)
+
+    #TODO Smoothing
+    ref_activ = ero(ref_activ, 20, mask_out=to_mask, plot=False)
+
+    #interval_per_threshold_plot(ref_activ, absorbance)
+
+    #otsu = ski.filters.threshold_otsu(ref_activ.compressed())
+    perc = np.percentile(ref_activ.compressed(), 95)
+    predicted_bg = np.where(ref_activ > 0, 1, 0)
+
+    if 1 < 1000:  # Plot the selected background regions
+        fig, axs = plt.subplots(nrows=2, ncols=4, figsize=(16, 8))
+        axs[0, 0].imshow(-1 * absorbance, cmap="gray")
+        axs[0, 0].set_title("Absorbance", fontsize=14)
+        axs[1, 0].imshow(scaled_brightness, cmap="gray", vmax=1, vmin=0)
+        axs[1, 0].set_title("Brightness", fontsize=14)
+        axs[0, 1].imshow(-1 * rel_mvmt, cmap="gray", vmax=0, vmin=-1)
+        axs[0, 1].set_title("Movement", fontsize=14)
+        axs[1, 1].imshow(ref_activ, vmax=1, vmin=-1)
+        axs[1, 1].set_title("Total Activation", fontsize=14)
+        axs[0, 2].imshow(-1 * abv, cmap="gray", vmax=0, vmin=-1)
+        axs[0, 2].set_title("Absorbance Var", fontsize=14)
+        axs[1, 2].imshow(predicted_bg, cmap="gray", vmax=1, vmin=0)
+        axs[1, 2].set_title("Thresholded", fontsize=14)
+        axs[0, 3].imshow(-1 * adv, cmap="gray", vmax=0, vmin=-1)
+        axs[0, 3].set_title("Abs Diff Var", fontsize=14)
+        axs[1, 3].imshow(ground_truth, cmap="gray", vmax=1, vmin=0)
+        axs[1, 3].set_title("GT Background", fontsize=14)
+
+        for row in range(0, 2):
+            for col in range(0, 4):
+                axs[row, col].set_axis_off()
+        plt.tight_layout()
+        plt.subplots_adjust(hspace=0.05)
+        plt.show()
+
+    #optimal_thresholding(ref_activ, ground_truth, flank_mask, sequence_B[0],  extra_thresh_to_plot=otsu, plot=False)
+
+    return predicted_bg
+
+def custom_for_zero_threshold(sequence, sequence_B, flank_mask, edge_mask, to_mask, ground_truth):
+
+    #Starting point - prioritize the brightest pixels
+    scaled_brightness, method_name = relative_brightness_99p_masked(sequence[0], flank_area=np.where(flank_mask == 0, 1, 0))
+    scaled_brightness = np.ma.masked_where(to_mask > 0, scaled_brightness)
+
+    #We want to exclude high absorbance values and/or medium absorbance values which are large relative to that image
+    absorbance, method_name = relative_absorbance(sequence[0], sequence_B[0], flank_mask)
+    absorbance = np.ma.masked_where(to_mask > 0, absorbance)
+    scaled_absorbance = min_max_percentile(absorbance, 99)
+
+    rel_mvmt, method_name = relative_mvmt(sequence[0], sequence[1], sequence[2], flank_mask)
+    #TODO Maybe movement needs to be relative to the scaled brightness as that is the value it is being subtracted from
+
+    total = scaled_brightness - scaled_absorbance - absorbance
+
+    predicted_bg = np.where(total > 0, 1, 0)
+
+
+
+
+    fig, axs = plt.subplots(ncols=3, nrows=2)
+    axs[0, 0].imshow(scaled_brightness, cmap="gray")
+    axs[0, 1].imshow(scaled_absorbance, cmap="gray")
+    axs[0, 2].imshow(scaled_absorbance * absorbance, cmap="gray")
+    axs[1, 1].imshow(total, cmap="gray")
+    axs[1, 2].imshow(predicted_bg, cmap="gray")
+    plt.show()
+
+    return predicted_bg
+
+def optimal_thresholding(predictions, ground_truth, flank_mask, bandB,  extra_thresh_to_plot, plot=True):
         '''Calculate the histogram of the acivation values. Draw the optimal threshold which is obtained
         by thresholding at the 99% precision point on the P-R curve. '''
 
@@ -562,15 +691,16 @@ def optimal_thresholding(predictions, ground_truth, flank_mask, bandB, plot=True
         lhs_boundary = rhs_boundary - bin_length
 
         if plot == True:
-            bin_centers = np.linspace(bin_length / 2, bin_length * (n_bins - 1 + 0.5), n_bins)
+            #bin_centers = np.linspace(bin_length / 2, bin_length * (n_bins - 1 + 0.5), n_bins)
             plt.stairs(counts, bins)
-            plt.scatter(bin_centers, np.ones_like(bin_centers))
-            plt.axvline(x=rhs_boundary, c="blue")
-            plt.axvline(x=center, c="blue")
-            plt.axvline(x=lhs_boundary, c="blue")
+            #plt.scatter(bin_centers, np.ones_like(bin_centers))
+            #plt.axvline(x=rhs_boundary, c="blue")
+            #plt.axvline(x=center, c="blue")
+            #plt.axvline(x=lhs_boundary, c="blue")
             plt.axvline(corr_threshold, c="red")
+            plt.axvline(extra_thresh_to_plot, c="orange")
             plt.show()
-            show(predictions)
+            #show(predictions)
 
         return corr_threshold
 
@@ -625,16 +755,18 @@ def histogram_peak_thresholding(predictions, ground_truth, flank_mask, bandB, pl
         if plot == True:
             bin_centers = np.linspace(bins[0] + bin_length / 2, bins[0] + bin_length * (n_bins - 1 + 0.5), n_bins)
             plt.stairs(counts, bins)
-            plt.scatter(bin_centers, np.ones_like(bin_centers))
-            for peak in peaks:
-                plt.axvline(bin_centers[peak])
-            if len(peaks) > 0:
-                rhs_peak_index = peaks[-1] #Index of the bin corr to the rhs peak
-                peak_lhs = properties["left_ips"][-1] * bin_length + bins[0]
-                plt.axvline(bin_centers[rhs_peak_index], c="orange")
-                plt.axvline(peak_lhs, c="orange")
-
+            #plt.scatter(bin_centers, np.ones_like(bin_centers))
+            #for peak in peaks:
+            #    plt.axvline(bin_centers[peak])
+            #if len(peaks) > 0:
+            #    rhs_peak_index = peaks[-1] #Index of the bin corr to the rhs peak
+            #    peak_lhs = properties["left_ips"][-1] * bin_length + bins[0]
+            #    plt.axvline(bin_centers[rhs_peak_index], c="orange")
+            #    plt.axvline(peak_lhs, c="orange")
+            otsu = ski.filters.threshold_otsu(values)
+            plt.axvline(otsu, c="purple")
             plt.axvline(corr_threshold, c="red")
             plt.show()
+            show(predictions)
 
         return 0

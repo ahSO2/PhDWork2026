@@ -50,7 +50,7 @@ def hist_max_thresh(image, plot=False):
     '''Return a threshold for the image pixels based on the histogram bin
     containing the most common values. Return bin center and edge values.'''
 
-    n_bins = 10
+    n_bins = 30
     if np.ma.is_masked(image):
         values = image.compressed()
     else:

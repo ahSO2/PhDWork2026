@@ -13,7 +13,7 @@ for location in locations:
         location_data = all_data[all_data["image_name"].str.contains(location)]
     location_n = location_data.shape[0]
     location_good_qual = location_data[location_data["obscurance"]=="No"]
-    prop_good_qual = np.round(location_good_qual.shape[0]/location_n, 4)
+    prop_good_qual = np.round(location_good_qual.shape[0]/location_n, 8)
     results_df.loc[len(results_df)] = {"location":location,
                                        "sample_count":location_n,
                                        "prop_unobs":prop_good_qual}

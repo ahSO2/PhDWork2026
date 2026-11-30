@@ -17,12 +17,12 @@ locations = ["Cotopaxi", "Kilauea", "Lascar", "Merapi", "Reventador"]
 #locations = ["Kilauea"]
 filter_for_quality = "Good"
 set_to_consider = "UnseenTest"
-mod = 1
+mod = 30
 grid_size = 30
 timesteps = ["image_name", "next_tensec_name", "prev_tensec_name"]
 to_predict = "Background"
-save_results = True
-save_path = "C:/Users/ggp24ash/Documents/Scratch Data/BackgroundRefAreaSelection/CVFolds/Activations/Combination_Params_Grid_Search_Zero_Threshold/"
+save_results = False
+save_path = "C:/Users/ggp24ash/Documents/Scratch Data/BackgroundRefAreaSelection/CVFolds/Activations/Combination_Params_Grid_Search_Zero_Threshold/Erosion_20/"
 random_seed = 42
 paths_dictionary = {"df_path":"C:/Users/ggp24ash/PycharmProjects/PhDWork2026/Dataset/DatasetSplits/UpdatedTVTSplits/CrossValidationSplits/",
                     "data_path":"C:/Users/ggp24ash/Documents/Main Datasets/PlumeSegmentation/AllData_UpdatedCorrections2026/",
@@ -33,11 +33,11 @@ paths_dictionary = {"df_path":"C:/Users/ggp24ash/PycharmProjects/PhDWork2026/Dat
 
 ########################################### Params
 
-a_range = [1, 0.5]
-b_range = [-1, -0.5, 0]
-c_range = [-1, -0.5, 0]
-d_range = [-1, -0.5, 0]
-e_range = [-1, -0.5, 0]
+a_range = [1]
+b_range = [-1]
+c_range = [-1]
+d_range = [-1]
+e_range = [-1]
 
 ########################################## Grid Search
 
@@ -93,9 +93,9 @@ def run_with_params(a, b, c, d, e, comb_no):
             to_mask = np.where(flank_mask == 0, 1, 0) + edge_mask
 
             #Calculate the channels and combine as ref_activ
-            channel_a, method_name = relative_brightness_99p(sequence[0])
+            channel_a, method_name = relative_brightness_99p_masked(sequence[0], flank_area=np.where(flank_mask == 0, 1, 0))
             channel_b, method_name = relative_absorbance(sequence[0], sequence_B[0], flank_mask)
-            channel_c, method_name = mvmt_above_noise(sequence[0], sequence[1], sequence[2], flank_mask)
+            channel_c, method_name = relative_mvmt(sequence[0], sequence[1], sequence[2], flank_mask)
             channel_d, method_name = abs_var(sequence[0], sequence_B[0], grid_size=grid_size, flank_mask=flank_mask, to_mask=to_mask)
             channel_e, method_name = abs_diff_var(sequence, sequence_B, grid_size, edge_mask, to_mask)
             ref_activ = (a * channel_a) + (b * channel_b) + (c * channel_c) + (d * channel_d) + (e * channel_e)
@@ -113,9 +113,37 @@ def run_with_params(a, b, c, d, e, comb_no):
                     ground_truth_bg = np.zeros_like(ground_truth_bg)
 
             #Create predicted background mask by thresholding at 0
+            ref_activ = ero(ref_activ, 20, mask_out=to_mask, plot=False)
             predicted_bg = np.where(ref_activ > 0, 1, 0)
+
+            if sample_index < 1000:  # Plot the selected background regions
+                fig, axs = plt.subplots(nrows=2, ncols=4, figsize=(16, 8))
+                axs[0, 0].imshow(b * channel_b, cmap="gray", vmax=0, vmin=-1)
+                axs[0, 0].set_title("Absorbance", fontsize=14)
+                axs[1, 0].imshow(a * channel_a, cmap="gray", vmax=1, vmin=0)
+                axs[1, 0].set_title("Brightness", fontsize=14)
+                axs[0, 1].imshow(c * channel_c, cmap="gray", vmax=0, vmin=-1)
+                axs[0, 1].set_title("Movement", fontsize=14)
+                axs[1, 1].imshow(ref_activ)
+                axs[1, 1].set_title("Total Activation", fontsize=14)
+                axs[0, 2].imshow(d * channel_d, cmap="gray", vmax=0, vmin=-1)
+                axs[0, 2].set_title("Absorbance Var", fontsize=14)
+                axs[1, 2].imshow(predicted_bg, cmap="gray", vmax=1, vmin=0)
+                axs[1, 2].set_title("Thresholded", fontsize=14)
+                axs[0, 3].imshow(e * channel_e, cmap="gray", vmax=0, vmin=-1)
+                axs[0, 3].set_title("Abs Diff Var", fontsize=14)
+                axs[1, 3].imshow(ground_truth_bg, cmap="gray", vmax=1, vmin=0)
+                axs[1, 3].set_title("GT Background", fontsize=14)
+
+                for row in range(0, 2):
+                    for col in range(0, 4):
+                        axs[row, col].set_axis_off()
+                plt.tight_layout()
+                plt.subplots_adjust(hspace=0.05)
+                plt.show()
+
             #TODO Evaluate the same params as used in the main script evals
-            TP, TN, FP, FN = calculate_conf_counts(predicted_bg, ground_truth_bg, exclude=np.where(flank_mask > 0, 0, 1))
+            TP, TN, FP, FN = calculate_conf_counts(predicted_bg, ground_truth_bg, exclude=np.where(to_mask > 0, 1, 0))
             PP, PN = per_class_precision(TP, TN, FP, FN)
             RP, RN = per_class_recall(TP, TN, FP, FN)
             IOU = intersection_over_union(TP, TN, FP, FN)

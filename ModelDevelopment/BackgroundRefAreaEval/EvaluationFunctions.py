@@ -301,11 +301,13 @@ def AUC_PR(predictions, ground_truth, flank_mask, exclude_edges, bandB, plot=Fal
             #ax.set_xlabel("Recall", fontsize=14)
             #ax.set_ylabel("Precision", fontsize=14)
             #plt.show()
+            #precision_g99 = [i for i in range(0, len(precisions)) if precisions[i] >= 0.99]
 
             cm = 1 / 2.54  # centimeters in inches
             fig, ax = plt.subplots(figsize=(18 * cm, 18 * cm))
             ax.plot(thresholds, precisions[:-1], label="precision")
             ax.plot(thresholds, recalls[:-1], label="recall")
+            #plt.axvline(x=thresholds[precision_g99[0]], c="red", linestyle="--")
             ax.set_xlabel("Threshold", fontsize=14)
             ax.set_ylabel("Precision/Recall", fontsize=14)
             plt.legend(fontsize=14)
