@@ -34,6 +34,7 @@ geom_data = {'plume_dir_azim': None #TODO currently not used in my code #Directi
 
 background_method = constant_ratio_assumption
 velocity_method = ones
+mins_for_calib = 5
 #spectrometer_CFOV = None
 spectrometer_CFOV = (224, 307) #Result of running correlation on Seq1 data
 
@@ -68,12 +69,11 @@ if spectrometer_CFOV == None:
 else: #Or set a known spectrometer FOV:
     reventador_sequence.spec_CFOV = spectrometer_CFOV
 
-
 #Iterate over each image, determining the data to load based on
 #the surrounding samples needed for the calibration for that image
 for i in range(0, len(reventador_sequence.bandA_names)):
     print("Processing image: " + str(i) )
-    reventador_sequence.iterate(b=i, method="basic", mins=1)
+    reventador_sequence.iterate(b=i, mins=mins_for_calib)
     #reventador_sequence.view_current_chunk(band="B", timesteps=[-10, 10])
     #Update the backgrounds, and calculate the absorbance for the new chunk (copying over any that were already calculated in the previous)
     reventador_sequence.estimate_backgrounds(method=background_method)
@@ -81,25 +81,10 @@ for i in range(0, len(reventador_sequence.bandA_names)):
     reventador_sequence.calculate_calibration_curve(plot=True)
     reventador_sequence.calibrate_AA()
     reventador_sequence.convert_molecules_to_mass()
-    reventador_sequence.estimate_velocity_2D(i=i, method=ones, plot=True)
+    reventador_sequence.estimate_velocity_2D(i=i, method=ones, plot=False)
     reventador_sequence.calculate_flux(i=i, plot=True)
 
-    if i in range(10, len(reventador_sequence.bandA_names)-1):
-        index_in_chunk = reventador_sequence.chunk_indexes.index(i)
-        for chunk_i in [index_in_chunk]:
-            img_A = reventador_sequence.batch_bandA[chunk_i]
-            img_B = reventador_sequence.batch_bandB[chunk_i]
-            bg_A = reventador_sequence.bgs_A[chunk_i]
-            bg_B = reventador_sequence.bgs_B[chunk_i]
-            AA = reventador_sequence.AA[chunk_i]
 
-            fig, axs = plt.subplots(nrows=2, ncols=3)
-            axs[0, 0].imshow(img_A, cmap="gray")
-            axs[0, 1].imshow(img_B, cmap="gray")
-            axs[0, 2].imshow(AA, cmap="YlGnBu_r", vmin=0)
-            axs[1, 0].imshow(bg_A, cmap="gray")
-            axs[1, 1].imshow(bg_B, cmap="gray")
-            plt.show()
 
 
 

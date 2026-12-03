@@ -14,7 +14,7 @@ sys.path.append("C:/Users/ggp24ash/PycharmProjects/PhDWork2026/")
 import VolcDictionaryWithCorrectClears
 
 locations = ["Cotopaxi", "Kilauea", "Lascar", "Merapi", "Reventador"]
-#locations = ["Merapi"]
+#locations = ["Lascar"]
 filter_for_quality = "Good"
 set_to_consider = "UnseenTest"
 mod = 10
@@ -91,8 +91,8 @@ for llo in locations: #Leaving out one location at a time
         #Or custom method:
         #activation, method_name = custom_grid_mean(sequence, sequence_B, flank_mask, edge_mask, to_mask)
         #ref_areas, method_name = custom_bilateral_smoothed(sequence, sequence_B, flank_mask, edge_mask, to_mask, ground_truth_bg)
-        ref_areas = custom_for_zero_threshold(sequence, sequence_B, flank_mask, edge_mask, to_mask, ground_truth_bg)
-        method_name = "Cross_Bilateral_ZeroThresh"
+        ref_areas = custom_for_zero_threshold(sequence, sequence_B, flank_mask, edge_mask, to_mask, ground_truth_bg, names[0])
+        method_name = "Custom4_ZeroThresh"
 
         if sample_index < 0: #Plot the timesteps and masks
             fig, axs = plt.subplots(nrows=2, ncols=3)

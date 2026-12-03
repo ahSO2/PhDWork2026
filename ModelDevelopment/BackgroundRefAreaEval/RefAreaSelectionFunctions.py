@@ -13,7 +13,7 @@ from sklearn import linear_model
 from FastBilateral import *
 from ScalingFunctions import min_max_scale, scale_by_percentile, hist_max_thresh, min_max_percentile
 from Show import show
-from RefAreaActivationFunctions import relative_brightness_99p, relative_absorbance, mvmt_above_noise, abs_var, abs_diff_var, function_over_grid, ero, opening, function_over_superpixels, slic_superpixels, relative_mvmt, relative_brightness_99p_masked
+from RefAreaActivationFunctions import absorbance_no_scaling, diff_mvmt, relative_brightness_99p, relative_absorbance, mvmt_above_noise, abs_var, abs_diff_var, function_over_grid, ero, opening, function_over_superpixels, slic_superpixels, relative_mvmt, relative_brightness_99p_masked, relative_mvmt_above_noise
 
 def thresholding(bandA, bandB, volcano_dictionary, plot=False, next_frame=None):
     '''A function to allow easy implementation of thresholding on channels
@@ -584,7 +584,7 @@ def custom_normalised_channels(sequence, sequence_B, flank_mask, edge_mask, to_m
     perc = np.percentile(ref_activ.compressed(), 95)
     predicted_bg = np.where(ref_activ > 0, 1, 0)
 
-    if 1 < 1000:  # Plot the selected background regions
+    if 1 < 1:  # Plot the selected background regions
         fig, axs = plt.subplots(nrows=2, ncols=4, figsize=(16, 8))
         axs[0, 0].imshow(-1 * absorbance, cmap="gray")
         axs[0, 0].set_title("Absorbance", fontsize=14)
@@ -614,36 +614,100 @@ def custom_normalised_channels(sequence, sequence_B, flank_mask, edge_mask, to_m
 
     return predicted_bg
 
-def custom_for_zero_threshold(sequence, sequence_B, flank_mask, edge_mask, to_mask, ground_truth):
+
+def custom_for_zero_threshold(sequence, sequence_B, flank_mask, edge_mask, to_mask, ground_truth, image_name):
 
     #Starting point - prioritize the brightest pixels
-    scaled_brightness, method_name = relative_brightness_99p_masked(sequence[0], flank_area=np.where(flank_mask == 0, 1, 0))
+    scaled_brightness, method_name, lower, upper = relative_brightness_99p_masked(sequence[0], flank_area=np.where(flank_mask == 0, 1, 0))
     scaled_brightness = np.ma.masked_where(to_mask > 0, scaled_brightness)
 
     #We want to exclude high absorbance values and/or medium absorbance values which are large relative to that image
-    absorbance, method_name = relative_absorbance(sequence[0], sequence_B[0], flank_mask)
+    #absorbance, method_name = relative_absorbance(sequence[0], sequence_B[0], flank_mask)
+    absorbance, method_name = absorbance_no_scaling(sequence[0], sequence_B[0], flank_mask)
     absorbance = np.ma.masked_where(to_mask > 0, absorbance)
+    c, l, r = hist_max_thresh(absorbance, plot=False)
+    thresh_abs = np.where(absorbance > r, 1, 0)
     scaled_absorbance = min_max_percentile(absorbance, 99)
 
-    rel_mvmt, method_name = relative_mvmt(sequence[0], sequence[1], sequence[2], flank_mask)
-    #TODO Maybe movement needs to be relative to the scaled brightness as that is the value it is being subtracted from
+    #TODO Identify the variance in the smoothest grid square and take this as an estimate of noise level
+    #Then absorbance above this level should be thresholded
+    shifted_absorbance = absorbance - np.nanmin(absorbance)
+    smoothness = function_over_grid(shifted_absorbance, grid_size=20, function="range", nan_fill=0, max_masked_prop=0.30,
+                       plot=True)
+    smoothness = np.ma.masked_where(smoothness == 0, smoothness)
+    noise_thresh = np.ma.min(smoothness)
+    abs_above_noise = np.where(shifted_absorbance > noise_thresh, 1, 0)
+    show(abs_above_noise)
 
-    total = scaled_brightness - scaled_absorbance - absorbance
+    darkness = 1 - scaled_brightness
+    darkness = np.ma.masked_where(to_mask > 0, darkness)
+    total_darkness = np.ma.sum(darkness)
+    darkness = darkness/total_darkness
 
-    predicted_bg = np.where(total > 0, 1, 0)
+
+    abv, method_name = abs_var(sequence[0], sequence_B[0], grid_size=30, flank_mask=flank_mask,
+                               to_mask=to_mask)
 
 
+    adv, method_name = abs_diff_var(sequence, sequence_B, grid_size=30, edge_mask=edge_mask,
+                                    to_mask=to_mask)
 
+    mvmt, method_name = relative_mvmt_above_noise(sequence[0], sequence[1], sequence[2], flank_mask)
+    scaled_mvmt = min_max_percentile(mvmt, 99)
 
-    fig, axs = plt.subplots(ncols=3, nrows=2)
-    axs[0, 0].imshow(scaled_brightness, cmap="gray")
-    axs[0, 1].imshow(scaled_absorbance, cmap="gray")
-    axs[0, 2].imshow(scaled_absorbance * absorbance, cmap="gray")
-    axs[1, 1].imshow(total, cmap="gray")
-    axs[1, 2].imshow(predicted_bg, cmap="gray")
-    plt.show()
+    all_mvmt = diff_mvmt(sequence[0], sequence[1], sequence[2])[0]
+    all_mvmt_scaled = np.ma.masked_where(to_mask > 0, all_mvmt)
+    all_mvmt_scaled = min_max_percentile(all_mvmt_scaled, 99)
+    abs_mvmt = all_mvmt_scaled * scaled_absorbance
+
+    #Custom 2
+    total = scaled_brightness - absorbance * scaled_absorbance - thresh_abs - absorbance - scaled_absorbance - scaled_mvmt
+    #total = scaled_brightness - thresh_abs
+    scaled_total = 1 - min_max_percentile(total, 99)
+    total_2 = total - scaled_total
+
+    predicted_bg = np.where(total_2 > 0, 1, 0)
+    predicted_bg = np.where(to_mask > 0, 0, predicted_bg)
+
+    #smoothed = ero(predicted_bg, r=2, mask_out=to_mask)
+    '''
+    fig, axs = plt.subplots(ncols=4, nrows=3)
+    axs[0, 0].imshow(scaled_brightness, cmap="gray", vmax=1, vmin=0)
+    axs[0, 0].set_title("Scaled brightness", fontsize=10)
+    axs[0, 1].imshow(absorbance, cmap="gray", vmax=1, vmin=0)
+    axs[0, 1].set_title("Absorbance", fontsize=10)
+    axs[0, 2].imshow(scaled_absorbance, cmap="gray", vmax=1, vmin=0)
+    axs[0, 2].set_title("Scaled Absorbance", fontsize=10)
+    axs[0, 3].imshow(thresh_abs, cmap="gray", vmax=1, vmin=0)
+    axs[0, 3].set_title("Thresh Absorbance", fontsize=10)
+    axs[1, 0].imshow(all_mvmt_scaled, cmap="gray", vmax=1, vmin=0)
+    axs[1, 0].set_title("Rel movement", fontsize=10)
+    axs[1, 1].imshow(scaled_mvmt, cmap="gray", vmax = 1, vmin=0)
+    axs[1, 1].set_title("High Movement", fontsize=10)
+    axs[1, 2].imshow(abv, cmap="gray", vmax=1, vmin=0)
+    axs[1, 2].set_title("Abs Var", fontsize=10)
+    axs[1, 3].imshow(adv, cmap="gray", vmax=1, vmin=0)
+    axs[1, 3].set_title("Abs Diff Var", fontsize=10)
+    axs[2, 0].imshow(total, cmap="gray")
+    axs[2, 0].set_title("Activation", fontsize=10)
+    axs[2, 1].imshow(scaled_total, cmap="gray")
+    axs[2, 1].set_title("High-Activation", fontsize=10)
+    axs[2, 2].imshow(predicted_bg)
+    axs[2, 2].set_title("Thresholded", fontsize=10)
+    axs[2, 3].imshow(ground_truth)
+    axs[2, 3].set_title("Ground Truth", fontsize=10)
+
+    for row in range(0, 3):
+        for col in range(0, 4):
+            axs[row, col].set_axis_off()
+    plt.tight_layout()
+    #plt.savefig("C:/Users/ggp24ash/Documents/Scratch Data/BackgroundRefAreaSelection/CVFolds/Custom/ExampleVisualised/" + image_name)
+    #plt.close()
+    #plt.show()
+    '''
 
     return predicted_bg
+
 
 def optimal_thresholding(predictions, ground_truth, flank_mask, bandB,  extra_thresh_to_plot, plot=True):
         '''Calculate the histogram of the acivation values. Draw the optimal threshold which is obtained

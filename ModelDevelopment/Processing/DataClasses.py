@@ -109,6 +109,7 @@ class Sequence():
         self.bgs_A = []
         self.bgs_B = []
         self.velos = []
+        self.ICAs = []
         self.flux = []
 
 
@@ -416,7 +417,7 @@ class Sequence():
                         self.all_precip_predictions = np.concatenate((self.all_precip_predictions, np.array([np.nan])))
                         self.all_cloud_predictions = np.concatenate((self.all_cloud_predictions, np.array([np.nan])))
 
-    def iterate(self, b, method="basic", mins=5, correct=True, load_temporal=True):
+    def iterate(self, b, mins=5, correct=True, load_temporal=True):
         '''Read the batch of data necessary for processing of image at index b.
         Typically, this would be the X mins of data surrounding the current image,
         (or the first or last X mins for applicable samples).'''
@@ -898,6 +899,12 @@ class Sequence():
         flow_m = self.cam_geom.convert_velocities_to_world_coords(self.velos[-1])
         #plot_dense_flow(flow_m, self.batch_bandA[index_in_batch], n=10, world_coords=True)
         self.IC.intersection_lengths = np.where(self.flank_mask == 0, 0, self.IC.intersection_lengths)
+
+        #For reference in evaluations which exclude impact of velocity calculation
+        #Calculate integrated column amounts (col den (kgm^-2) * intersection_lengths (m), gives ICA in kg/m)
+        ICA = self.CD[index_in_batch] * self.IC.intersection_lengths
+        self.ICAs.append(np.sum(ICA))
+
         kg_per_ts = self.IC.integrate1D(flow_m=flow_m, pixel_vals=self.CD[index_in_batch])
         timestep_len = self.times[i + 1] - self.times[i]
         kg_per_s = kg_per_ts / timestep_len.seconds
@@ -910,6 +917,15 @@ class Sequence():
             img_to_show = np.where(self.IC.intersection_lengths > 0, np.max(img_to_show), img_to_show)
             mask = np.where(self.IC.intersection_lengths > 0, 0, 1)
             plot_dense_flow(self.IC.normals * 10, image=img_to_show, n=2, color_array=self.IC.contributions, world_coords=True, mask=mask)
+
+    def save_results(self, folder_path):
+        '''After processing, save the calculated values for plotting and analysis.'''
+        if os.path.isdir(folder_path):
+            pass
+        else:
+            os.mkdir(folder_path)
+
+        self.ICAs. #TODO continue...
 
 
 class CameraGeometry():

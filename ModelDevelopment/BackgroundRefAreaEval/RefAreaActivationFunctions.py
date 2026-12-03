@@ -44,7 +44,7 @@ def relative_brightness_99p_masked(bandA, flank_area, percentile=99):
     scaled = np.where(scaled > 1, 1, scaled)
     scaled = np.where(scaled < 0, 0, scaled)
     #show(scaled, title="Scaled to [0, 1]")
-    return scaled, "C-BS"
+    return scaled, "C-BS", lower, upper
 
 def relative_darkness(bandA):
     darkness = np.ones_like(bandA) - relative_brightness(bandA)[0]
@@ -80,6 +80,34 @@ def relative_absorbance(bandA, bandB, flank_mask):
     # Threshold to [0, 1]
     ratio = np.ma.where(ratio > 0, ratio, 0)
     ratio = np.ma.where(ratio < 1, ratio, 1)
+    #show(ratio, colormap="YlGnBu_r")
+    return ratio, "C-AA"
+
+def absorbance_no_scaling(bandA, bandB, flank_mask):
+    '''Calculate the log-ratio of bandB/A, then scale such that the flank area
+    has a mean absorbance of 0. Threshold the result to range [0,1].'''
+    bandB_zero = np.where(bandB == 0, 5, 0)
+    edge_mask = cv2.blur(bandB_zero, (11, 11))
+    edge_mask[:, 0:6] = 1
+    edge_mask[:, -5:] = 1
+    edge_mask[0:6, :] = 1
+    edge_mask[-5:, :] = 1
+
+    ratio = log_ratio_AA(bandA, bandB, edge_mask)
+
+    #Consider a set of flank pixels away from the sky-flank boundary
+    shifted_flank_mask = np.concatenate([np.ones(shape=(20, flank_mask.shape[1])), flank_mask[0:-20, :]], axis=0)
+    flank_mean = np.ma.masked_where(shifted_flank_mask == 1, ratio)
+    flank_mean.mask = np.where(edge_mask > 0, 1, flank_mean.mask)
+    flank_mean = np.ma.mean(flank_mean)
+
+    # Scale the ratio such that the flank has a zero value
+    #ratio = ratio - flank_mean
+    #show(ratio)
+
+    # Threshold to [0, 1]
+    #ratio = np.ma.where(ratio > 0, ratio, 0)
+    #ratio = np.ma.where(ratio < 1, ratio, 1)
     #show(ratio, colormap="YlGnBu_r")
     return ratio, "C-AA"
 
@@ -123,7 +151,7 @@ def mvmt_above_noise(bandA, ts_bandA_n1, ts_bandA_p1, flank_mask):
     scaled_diff = np.ma.masked_where(flank_mask == 0, scaled_diff)
     #show(scaled_diff)
     c, l, r = hist_max_thresh(scaled_diff, plot=False)
-    diff_thresh = np.where(scaled_diff > r, 1, 0)
+    diff_thresh = np.where(scaled_diff > r, scaled_diff, 0)
 
     return diff_thresh, "C-M_t"
 
@@ -134,6 +162,19 @@ def relative_mvmt(bandA, ts_bandA_n1, ts_bandA_p1, flank_mask):
     #print(np.max(bandA))
     rel_diff = scaled_diff/np.max(bandA)
     return rel_diff, "C_M_r"
+
+def relative_mvmt_above_noise(bandA, ts_bandA_n1, ts_bandA_p1, flank_mask):
+    '''Measure pixel difference between frames, normalised by the pixel value.'''
+    scaled_diff = diff_mvmt(bandA, ts_bandA_n1, ts_bandA_p1)[0]
+    scaled_diff = np.ma.masked_where(flank_mask == 0, scaled_diff)
+    #print(np.max(bandA))
+    rel_diff = scaled_diff/np.max(bandA)
+    #show(rel_diff)
+    c, l, r = hist_max_thresh(rel_diff, plot=False)
+    binary = np.where(rel_diff > r, 1, 0)
+    result = rel_diff * binary
+
+    return result, "C_M_u"
 
 def rel_abs_temp_diff(bandA_seq, bandB_seq, edge_mask):
     '''Sequences should be input in order [bandA, one timestep, the other timestep]'''
@@ -234,6 +275,8 @@ def function_over_grid(activation, grid_size, function, nan_fill, max_masked_pro
             elif function == "var":
                 unmasked_pixels = box.compressed()
                 value = np.std(unmasked_pixels)
+            elif function == "range":
+                value = np.nanmax(box) - np.nanmin(box)
 
             result[iv * grid_size: lower_bound, ih * grid_size: rhs_bound] = value
 
