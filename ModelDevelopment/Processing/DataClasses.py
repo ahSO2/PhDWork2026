@@ -1,3 +1,4 @@
+import scipy.stats
 from mpl_toolkits.basemap import Basemap
 import bisect
 from BackgroundMethods import *
@@ -111,6 +112,9 @@ class Sequence():
         self.velos = []
         self.ICAs = []
         self.flux = []
+        self.calib_m = []
+        self.calib_c = []
+        self.calib_r = []
 
 
 
@@ -607,7 +611,7 @@ class Sequence():
         return self.batch_bandA, self.batch_bandB, remaining_iterations
 
     ###################### Image Calculator Functions #############################
-    def estimate_backgrounds(self, method):
+    def estimate_backgrounds(self, method_name):
         '''For the current batch of data which has been read by calling the
         "iterate" method and is stored as self.batch_bandA/B, calculate the
         background estimations for every image, using the specified method.'''
@@ -625,7 +629,7 @@ class Sequence():
         if len(self.new_indexes) != 0:
             for new_index in self.new_indexes:
                 index_in_this_chunk = self.chunk_indexes.index(new_index)
-                bgA_new, bgB_new = method(self.batch_bandA[index_in_this_chunk], self.batch_bandB[index_in_this_chunk], self.flank_mask)
+                bgA_new, bgB_new = bg_method_names[method_name](self.batch_bandA[index_in_this_chunk], self.batch_bandB[index_in_this_chunk], self.flank_mask)
                 new_bgs_A.append(bgA_new)
                 new_bgs_B.append(bgB_new)
 
@@ -671,7 +675,7 @@ class Sequence():
                 index_in_this_chunk = self.chunk_indexes.index(new_index) #Find the position of the data for this index in this chunk
                 AA_img = calculate_AA(self.batch_bandA[index_in_this_chunk], self.batch_bandB[index_in_this_chunk], self.bgs_A[index_in_this_chunk], self.bgs_B[index_in_this_chunk])
                 if correction != None:
-                    AA_img = correction(AA_img, self.flank_mask)
+                    AA_img = correction_names[correction](AA_img, self.IC.intersection_lengths, self.flank_mask)
                 new_AA_array[new_calculated, :, :] = AA_img
                 new_AA_array[new_calculated, :, :].mask = AA_img.mask
                 new_calculated += 1
@@ -835,6 +839,10 @@ class Sequence():
         coeffs = np.polyfit(x=absorbance_inputs, y=spectra_target, deg=1)
         line_fn = np.poly1d(coeffs)
         self.calib_fn = line_fn
+        self.calib_m.append(coeffs[0])
+        self.calib_c.append(coeffs[1])
+        pearson_coeff = scipy.stats.pearsonr(absorbance_inputs, spectra_target).statistic
+        self.calib_r.append(pearson_coeff)
 
         #Plotting
         if plot == True:
@@ -918,15 +926,21 @@ class Sequence():
             mask = np.where(self.IC.intersection_lengths > 0, 0, 1)
             plot_dense_flow(self.IC.normals * 10, image=img_to_show, n=2, color_array=self.IC.contributions, world_coords=True, mask=mask)
 
-    def save_results(self, folder_path):
-        '''After processing, save the calculated values for plotting and analysis.'''
+    def save_results(self, folder_path, i):
+        '''After processing, save the calculated values for plotting and analysis.
+        Save up to current index i.'''
         if os.path.isdir(folder_path):
             pass
         else:
             os.mkdir(folder_path)
 
-        self.ICAs. #TODO continue...
-
+        results_df = pd.DataFrame()
+        results_df["Datetime"] = self.times[:i + 1]
+        results_df["Calib_m"] = self.calib_m
+        results_df["Calib_c"] = self.calib_c
+        results_df["Calib_r"] = self.calib_r
+        results_df["IntColAm_kgm^-1"] = self.ICAs
+        results_df.to_csv(folder_path + "ProcessedData.csv")
 
 class CameraGeometry():
 

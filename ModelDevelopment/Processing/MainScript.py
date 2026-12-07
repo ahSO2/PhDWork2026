@@ -1,6 +1,7 @@
 import matplotlib.pyplot as plt
 from BackgroundMethods import *
 from DataClasses import *
+import json
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -32,13 +33,18 @@ camera_dictionary = {'res':(486, 648),
 geom_data = {'plume_dir_azim': None #TODO currently not used in my code #Direction of the plume (based on wind direction).
              }
 
-background_method = constant_ratio_assumption
-velocity_method = ones
-mins_for_calib = 5
-#spectrometer_CFOV = None
-spectrometer_CFOV = (224, 307) #Result of running correlation on Seq1 data
+config = {"background_method":"KA_C",
+          "AA_correction":"zero_ICA",
+          "velocity_method":"ones",
+          "mins_for_calib":5,
+          #"spectrometer_CFOV":None,
+          "spectrometer_CFOV":(224, 307), #Result of running correlation on Seq1 data
+          "save_folder":"C:/Users/ggp24ash/Documents/Scratch Data/Processing/"}
 
 ######################## Processing ########################################
+with open(config["save_folder"] + "config.json", 'w') as f:
+    json.dump(config, f)
+
 reventador_sequence = Sequence()
 reventador_sequence.img_shape = camera_dictionary['res']
 reventador_sequence.set_volcano_dictionary(Reventador_2022_dictionary)
@@ -60,29 +66,31 @@ reventador_sequence.match_timestep_images()
 
 #Identify the spectrometer FOV, based on selected good quality images
 reventador_sequence.read_spectrometer_data("E:/Reventador/2022/2022-04-24/Seq_1/Processed_spec_2026-09-10T141341/doas_results_2022-04-24T140025.csv")
-if spectrometer_CFOV == None:
+if config["spectrometer_CFOV"] == None:
     reventador_sequence.select_and_read_indexes_for_spectrometer_FOV_match(indexes=np.arange(74, 247).tolist()) #Indexes of a period in Rev2022-04-24 Seq1 with lofting plume
     #reventador_sequence.select_and_read_indexes_for_spectrometer_FOV_match(indexes=[8, 17, 18, 25])
-    reventador_sequence.estimate_backgrounds(method=background_method)
+    reventador_sequence.estimate_backgrounds(method=config["background_method"])
     reventador_sequence.calculate_absorbance(correction=zero_flank)
     reventador_sequence.find_spectrometer_FOV(s=1, plot=True)
 else: #Or set a known spectrometer FOV:
-    reventador_sequence.spec_CFOV = spectrometer_CFOV
+    reventador_sequence.spec_CFOV = config["spectrometer_CFOV"]
 
 #Iterate over each image, determining the data to load based on
 #the surrounding samples needed for the calibration for that image
 for i in range(0, len(reventador_sequence.bandA_names)):
     print("Processing image: " + str(i) )
-    reventador_sequence.iterate(b=i, mins=mins_for_calib)
+    reventador_sequence.iterate(b=i, mins=config["mins_for_calib"])
     #reventador_sequence.view_current_chunk(band="B", timesteps=[-10, 10])
     #Update the backgrounds, and calculate the absorbance for the new chunk (copying over any that were already calculated in the previous)
-    reventador_sequence.estimate_backgrounds(method=background_method)
-    reventador_sequence.calculate_absorbance(correction=zero_flank)
-    reventador_sequence.calculate_calibration_curve(plot=True)
+    reventador_sequence.estimate_backgrounds(method_name=config["background_method"])
+    reventador_sequence.calculate_absorbance(correction=config["AA_correction"])
+    reventador_sequence.calculate_calibration_curve(plot=False)
     reventador_sequence.calibrate_AA()
     reventador_sequence.convert_molecules_to_mass()
     reventador_sequence.estimate_velocity_2D(i=i, method=ones, plot=False)
-    reventador_sequence.calculate_flux(i=i, plot=True)
+    reventador_sequence.calculate_flux(i=i, plot=False)
+    if i % 100 == 0:
+        reventador_sequence.save_results(folder_path=config["save_folder"], i=i)
 
 
 
