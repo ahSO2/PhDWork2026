@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import matplotlib.dates as md
 import pandas as pd
 
-path = "C:/Users/ggp24ash/Documents/Scratch Data/Processing/ProcessedData.csv"
+path = "C:/Users/ggp24ash/Documents/Scratch Data/Processing/DD_A/ProcessedData.csv"
 
 def plot_column_amounts(values, times):
     cm = 1 / 2.54

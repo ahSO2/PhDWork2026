@@ -17,7 +17,7 @@ locations = ["Cotopaxi", "Kilauea", "Lascar", "Merapi", "Reventador"]
 #locations = ["Lascar"]
 filter_for_quality = "Good"
 set_to_consider = "UnseenTest"
-mod = 10
+mod = 5
 timesteps = ["image_name", "next_tensec_name", "prev_tensec_name"]
 save_results = False
 save_path = "C:/Users/ggp24ash/Documents/Scratch Data/BackgroundRefAreaSelection/CVFolds/Custom/"
@@ -59,6 +59,7 @@ for llo in locations: #Leaving out one location at a time
         sequence, names, plume_mask, flank_mask = read_sample(sample_index, samples_df, timesteps, "A", volc_dictionary, paths_dictionary)
         sequence_B, names_B, NA, flank_mask = read_sample(sample_index, samples_df, timesteps, "B", volc_dictionary, paths_dictionary)
 
+        print(names[0])
         #Blur my drawn flank masks slightly to ensure all flank pixels are excluded
         smoothed_flank_mask = cv2.blur(flank_mask * 5, (20, 20))
         flank_mask = np.where(smoothed_flank_mask < 5, 0, 1)
@@ -94,7 +95,7 @@ for llo in locations: #Leaving out one location at a time
         ref_areas = custom_for_zero_threshold(sequence, sequence_B, flank_mask, edge_mask, to_mask, ground_truth_bg, names[0])
         method_name = "Custom4_ZeroThresh"
 
-        if sample_index < 0: #Plot the timesteps and masks
+        if sample_index < 1000: #Plot the timesteps and masks
             fig, axs = plt.subplots(nrows=2, ncols=3)
             axs[0,0].imshow(sequence[0], cmap="gray")
             axs[0,0].set_title("310nm Frame 1", fontsize=10)

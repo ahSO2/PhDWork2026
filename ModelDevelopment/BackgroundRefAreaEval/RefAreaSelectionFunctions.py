@@ -621,6 +621,7 @@ def custom_for_zero_threshold(sequence, sequence_B, flank_mask, edge_mask, to_ma
     scaled_brightness, method_name, lower, upper = relative_brightness_99p_masked(sequence[0], flank_area=np.where(flank_mask == 0, 1, 0))
     scaled_brightness = np.ma.masked_where(to_mask > 0, scaled_brightness)
 
+
     #We want to exclude high absorbance values and/or medium absorbance values which are large relative to that image
     #absorbance, method_name = relative_absorbance(sequence[0], sequence_B[0], flank_mask)
     absorbance, method_name = absorbance_no_scaling(sequence[0], sequence_B[0], flank_mask)

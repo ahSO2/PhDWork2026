@@ -611,7 +611,7 @@ class Sequence():
         return self.batch_bandA, self.batch_bandB, remaining_iterations
 
     ###################### Image Calculator Functions #############################
-    def estimate_backgrounds(self, method_name):
+    def estimate_backgrounds(self, method_name, plot=False):
         '''For the current batch of data which has been read by calling the
         "iterate" method and is stored as self.batch_bandA/B, calculate the
         background estimations for every image, using the specified method.'''
@@ -629,7 +629,7 @@ class Sequence():
         if len(self.new_indexes) != 0:
             for new_index in self.new_indexes:
                 index_in_this_chunk = self.chunk_indexes.index(new_index)
-                bgA_new, bgB_new = bg_method_names[method_name](self.batch_bandA[index_in_this_chunk], self.batch_bandB[index_in_this_chunk], self.flank_mask)
+                bgA_new, bgB_new = bg_method_names[method_name](self.batch_bandA[index_in_this_chunk], self.batch_bandB[index_in_this_chunk], self.flank_mask, self.volc_dict, plot=plot)
                 new_bgs_A.append(bgA_new)
                 new_bgs_B.append(bgB_new)
 
@@ -943,7 +943,6 @@ class Sequence():
         results_df.to_csv(folder_path + "ProcessedData.csv")
 
 class CameraGeometry():
-
     def __init__(self, volcano_dictionary, camera_dictionary):
         '''Initialise the camera geometry variables, reading in the relevant information from the
         volcano dictionary.'''

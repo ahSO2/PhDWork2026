@@ -1,8 +1,13 @@
+import pandas as pd
 from scipy.stats import pearsonr
 import numpy as np
 
-a1 = np.array([1, 2, 3, 4])
-a2 = np.array([np.nan, np.nan, np.nan, np.nan])
-a3 = np.empty(shape=(4))
+K = pd.read_csv("C:/Users/ggp24ash/Documents/Scratch Data/Processing/KA_C/ProcessedData.csv")
+D = pd.read_csv("C:/Users/ggp24ash/Documents/Scratch Data/Processing/DD_A/ProcessedData.csv")
 
-print(pearsonr(a1, a3))
+ICAs_K = K["IntColAm_kgm^-1"].to_numpy()
+ICAs_D = D["IntColAm_kgm^-1"].to_numpy()
+
+diff = ICAs_K - ICAs_D
+print(np.sum(diff))
+print(diff)
