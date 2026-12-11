@@ -146,7 +146,7 @@ def delledonne_min_ratio(bandA, bandB, volc_dict, plot=False):
         img_to_show = cv2.circle(img_to_show, center=(min_index[1], min_index[0]), radius=circle_radius, color=100)
         img_to_show = np.ma.masked_where(ratio.mask, img_to_show)
         plt.imshow(img_to_show, cmap="YlGnBu_r", vmin=np.ma.min(ratio), vmax=np.ma.max(ratio))
-        plt.colorbar()
+        #plt.colorbar()
         plt.show()
         #plt.imshow(bandA)
         #plt.show()
@@ -322,7 +322,7 @@ def pyplis_rectangles_and_lines(bandA, plot=True, output="both"):
         return rectangles_mask, "G-R"
     else:
         return np.where(lines_mask + rectangles_mask > 0, 1, 0), "G-RL"
-def pyplis_background_mask(bandA, next_img, plot=True):
+def pyplis_background_mask(bandA, next_img, flank_mask, plot=True):
     '''Determine background pixels by thresholding on bandA intensity (threshold based
         on the reference areas) and then exclusion of pixels which are moving (based on motion est alg).'''
     bandA_obj = pyplis.image.Img(bandA[:-2, :])
@@ -339,6 +339,17 @@ def pyplis_background_mask(bandA, next_img, plot=True):
         axs[0].imshow(bandA, cmap="gray")
         axs[1].imshow(np.where(bg_pixels==1, bandA, np.min(bandA)), cmap="gray")
         plt.show()
+
+        '''
+        img_to_save = np.where(bg_pixels==1, bandA, np.min(bandA))
+        img_to_save = np.where(flank_mask == 0, np.min(bandA), img_to_save)
+        img_to_save_large = cv2.resize(img_to_save, (1296, 972), interpolation=cv2.INTER_CUBIC)
+        plt.imshow(img_to_save_large[20:890, 20:1170], cmap="gray")
+        plt.axis("off")
+        plt.savefig("C:/Users/ggp24ash/Documents/Cotopaxi_2023-09-01T133425_G_AT.png", dpi=500, bbox_inches='tight', pad_inches=0)
+        plt.show()
+        '''
+
     return bg_pixels, "G-AT"
 
 def polynomial_fit(masked_image, degree=2, plot=False):
@@ -419,6 +430,16 @@ def smekens_repeated_fitting(bandA, flank_mask, plot=False):
                 axs[2].imshow(polyfit_sky, cmap="gray", vmax=u, vmin=l)
                 axs[2].set_title("Polyfit sky estimation")
                 plt.show()
+
+                '''
+                img_to_save = np.where(sky_mask == 1, bandA, np.min(bandA))
+                img_to_save_large = cv2.resize(img_to_save, (1296, 972), interpolation=cv2.INTER_CUBIC)
+                plt.imshow(img_to_save_large[20:890, 20:1170], cmap="gray")
+                plt.axis("off")
+                plt.savefig("C:/Users/ggp24ash/Documents/Cotopaxi_2023-09-01T133425_S_RF.png", dpi=500,
+                            bbox_inches='tight', pad_inches=0)
+                plt.show()
+                '''
     return sky_mask, "S-RF"
 
 def rough_AA(bandA, bandB, edge_mask):
@@ -616,6 +637,10 @@ def custom_normalised_channels(sequence, sequence_B, flank_mask, edge_mask, to_m
 
 
 def custom_for_zero_threshold(sequence, sequence_B, flank_mask, edge_mask, to_mask, ground_truth, image_name):
+
+    #TODO Ideas To Try:
+    #- Threshold on brightness, this works relatively well in a lot of cases
+    #- Theshold on abosrbance relative to the noise level in the image (see email from Tom)
 
     #Starting point - prioritize the brightest pixels
     scaled_brightness, method_name, lower, upper = relative_brightness_99p_masked(sequence[0], flank_area=np.where(flank_mask == 0, 1, 0))

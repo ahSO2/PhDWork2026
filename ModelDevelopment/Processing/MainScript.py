@@ -5,6 +5,10 @@ import json
 import matplotlib.pyplot as plt
 import numpy as np
 
+#TODO Maybe adapt code to iterate over all band A samples, regardless of bandB match
+#TODO That way the bandA timestep images can be used if they are available
+
+
 ############################## Setup variables ####################################
 Reventador_2022_dictionary = {"volcano_dictionary_name":"Reventador2022",
                               "volcano_name":"Reventador",
@@ -36,20 +40,21 @@ camera_dictionary = {'res':(486, 648),
 geom_data = {'plume_dir_azim': None #TODO currently not used in my code #Direction of the plume (based on wind direction).
              }
 
-config = {"background_method":"DD_R",
-          "AA_correction":"zero_ICA",
+config = {"background_method":"SM_RF",
+          "AA_correction":None,
           "velocity_method":"ones",
-          "mins_for_calib":5,
+          "mins_for_calib":30,
           #"spectrometer_CFOV":None,
           "spectrometer_CFOV":(224, 307)} #Result of running correlation on Seq1 data
 
+data_path = "E:/Reventador/2022/2022-04-24/Seq_1"
 config["save_folder"] = "C:/Users/ggp24ash/Documents/Scratch Data/Processing/" + config["background_method"] + "/"
 
 ######################## Processing ########################################
 reventador_sequence = Sequence()
 reventador_sequence.img_shape = camera_dictionary['res']
 reventador_sequence.set_volcano_dictionary(Reventador_2022_dictionary)
-reventador_sequence.initialise_and_match_full_sequence("E:/Reventador/2022/2022-04-24/Seq_1")
+reventador_sequence.initialise_and_match_full_sequence(data_path)
 
 cam_geom = CameraGeometry(Reventador_2022_dictionary, camera_dictionary)
 cam_geom.calculate_camera_angle()
@@ -78,8 +83,8 @@ else: #Or set a known spectrometer FOV:
 
 #Iterate over each image, determining the data to load based on
 #the surrounding samples needed for the calibration for that image
-#for i in range(0, len(reventador_sequence.bandA_names)):
-for i in range(0, 202):
+for i in range(0, len(reventador_sequence.bandA_names) - 1):
+#for i in range(0, 202):
     print("Processing image: " + str(i) )
     reventador_sequence.iterate(b=i, mins=config["mins_for_calib"])
     #reventador_sequence.view_current_chunk(band="B", timesteps=[-10, 10])
@@ -91,7 +96,7 @@ for i in range(0, 202):
     reventador_sequence.convert_molecules_to_mass()
     reventador_sequence.estimate_velocity_2D(i=i, method=ones, plot=False)
     reventador_sequence.calculate_flux(i=i, plot=False)
-    if i % 100 == 0:
+    if i % 100 == 0 or i == len(reventador_sequence.bandA_names) - 2:
         reventador_sequence.save_results(folder_path=config["save_folder"], i=i)
         with open(config["save_folder"] + "config.json", 'w') as f:
             json.dump(config, f)

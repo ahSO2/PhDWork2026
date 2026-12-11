@@ -629,7 +629,7 @@ class Sequence():
         if len(self.new_indexes) != 0:
             for new_index in self.new_indexes:
                 index_in_this_chunk = self.chunk_indexes.index(new_index)
-                bgA_new, bgB_new = bg_method_names[method_name](self.batch_bandA[index_in_this_chunk], self.batch_bandB[index_in_this_chunk], self.flank_mask, self.volc_dict, plot=plot)
+                bgA_new, bgB_new = bg_method_names[method_name](self.batch_bandA[index_in_this_chunk], self.batch_bandB[index_in_this_chunk], self.flank_mask, self.volc_dict, plot)
                 new_bgs_A.append(bgA_new)
                 new_bgs_B.append(bgB_new)
 

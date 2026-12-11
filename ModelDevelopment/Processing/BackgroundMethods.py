@@ -9,6 +9,7 @@ import copy
 import cv2
 import numpy as np
 import matplotlib.pyplot as plt
+import pyplis
 from sklearn.preprocessing import PolynomialFeatures
 from sklearn import linear_model
 
@@ -130,6 +131,64 @@ def DD_R(bandA, bandB, flank_mask, volc_dict, plot=False):
 
     return np.ones_like(bandA) * bandA_val, np.ones_like(bandB) * bandB_val
 
+def GL_AM(bandA, bandB, flank_mask, volc_dict, plot=False):
+    '''Determine background pixels by thresholding on bandA intensity (threshold based
+       on the reference areas) and then exclusion of pixels which are moving (based on motion est alg).'''
+    #TODO See note about timestep imgs below!!
+
+    # Note the selection of certain rows of each image is because the calculations are done at pyramid level 4 (equiv to
+    # division by 2^4=16), and so each dimension needs to be divisible by 16. The removed rows are added again at the end
+    # to return the correct dimensions.
+
+    bandA_obj_d = pyplis.image.Img(bandA[:-6, :-8]).to_pyrlevel(4)
+    next_img_obj_d = pyplis.image.Img(bandA[:-6, :-8]).to_pyrlevel(4)
+
+    #TODO Need to input timestep image rather than duplicate for mvmt thresh!!
+    bg_pixels_d = pyplis.plumebackground.find_sky_background(bandA_obj_d, next_img_obj_d, bgmodel_settings_dict=None,
+                                                           lower_thresh=None, apply_movement_search=True)
+    band_B_zero_mask = np.where(bandB == 0, 100, 0).astype(np.uint8)
+    band_B_zero_mask_d = pyplis.image.Img(band_B_zero_mask[:-6, :-8]).to_pyrlevel(4)
+    bg_pixels_d_B = np.where(band_B_zero_mask_d.img > 0, 0, bg_pixels_d)
+
+    #Mask out edges where bandB is zero from background mask before making bandB fit
+    bg_model = pyplis.PlumeBackgroundModel()
+    bandA_obj = pyplis.image.Img(bandA[:-6, :-8])
+    bandB_obj = pyplis.image.Img(bandB[:-6, :-8])
+
+    bandA_obj_d = bandA_obj.to_pyrlevel(4)
+    bandB_obj_d = bandB_obj.to_pyrlevel(4)
+    #mask_obj.to_pyrlevel(4)
+
+    bg_est_A_d = bg_model.bg_from_poly_surface_fit(bandA_obj_d, mask=bg_pixels_d, pyrlevel=4)
+    bg_est_B_d = bg_model.bg_from_poly_surface_fit(bandB_obj_d, mask=bg_pixels_d_B, pyrlevel=4)
+
+    #Need to upsample back to the original size
+    bg_est_A = pyplis.Img(bg_est_A_d).pyr_up(4)
+    bg_est_B = pyplis.Img(bg_est_B_d).pyr_up(4)
+
+    #Then add back the bottom two rows
+    bg_est_A = np.concatenate([bg_est_A.img, np.tile(bg_est_A.img[-1:,:], (6,1))], axis=0)
+
+    bg_est_A = np.concatenate([bg_est_A, np.tile(bg_est_A[:,-1:], (1,8))], axis=1)
+    bg_est_B = np.concatenate([bg_est_B.img, np.tile(bg_est_B.img[-1:, :],(6,1))], axis=0)
+    bg_est_B = np.concatenate([bg_est_B, np.tile(bg_est_B[:, -1:], (1,8))], axis=1)
+
+    if plot == True:
+        fig, axs = plt.subplots(ncols=3)
+        axs[0].imshow(np.where(bg_pixels_d == 1, bandA_obj_d.img, np.min(bandA_obj_d.img)), cmap="gray", vmax=np.max(bandA_obj_d.img), vmin=np.min(bandA_obj_d.img))
+        axs[1].imshow(bg_est_A_d, cmap="gray", vmax=np.max(bandA_obj_d.img), vmin=np.min(bandA_obj_d.img))
+        axs[2].imshow(bg_est_A, cmap="gray", vmax=np.max(bandA_obj_d.img), vmin=np.min(bandA_obj_d.img))
+        plt.show()
+        fig, axs = plt.subplots(ncols=3)
+        axs[0].imshow(np.where(bg_pixels_d_B == 1, bandB_obj_d.img, np.min(bandB_obj_d.img)), cmap="gray", vmax=np.max(bandB_obj_d.img),
+                      vmin=np.min(bandB_obj_d.img))
+        axs[1].imshow(bg_est_B_d, cmap="gray", vmax=np.max(bandB_obj_d.img), vmin=np.min(bandB_obj_d.img))
+        axs[2].imshow(bg_est_B, cmap="gray", vmax=np.max(bandB_obj_d.img), vmin=np.min(bandB_obj_d.img))
+        plt.show()
+
+    return bg_est_A, bg_est_B
+
+
 def polynomial_fit(masked_image, degree=2, plot=False):
     '''Fit a 2D polynomial to the unmasked pixels of the given image,
     and return the value of the fitted polynomial for every pixel.'''
@@ -232,6 +291,7 @@ def TEST_FN(bandA, bandB, flank_mask):
 
 bg_method_names = {"DD_A":DD_A,
                    "DD_R":DD_R,
+                   "GL_AM":GL_AM,
                    "KA_C":KA_C,
                    "SM_RF":SM_RF}
 ################# Post-AA-calc Corrections #################
